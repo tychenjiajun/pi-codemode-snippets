@@ -9,7 +9,9 @@
 //
 // Instead, we capture the tool definition that `createCodemodeExtension()`
 // registers — through a small `pi` facade, the same pattern pi-codemode-guard
-// uses — and call its `execute()` directly. Nothing is registered, so the model
+// uses — and call its `execute()` directly. Tool and lifecycle registrations
+// are swallowed: prompt/loadout hooks belong to the host codemode extension,
+// not this executor-only copy. Nothing is registered, so the model
 // still sees exactly one `codemode` tool and scripts still cannot start
 // scripts; snippet bodies run through the identical sandbox implementation.
 
@@ -49,6 +51,9 @@ export function captureCodemodeExecutor(pi: ExtensionAPI): CodemodeExecutor | un
 				return (tool: ToolDefinition) => {
 					if (tool.name === CODEMODE_TOOL_NAME) captured = tool;
 				};
+			}
+			if (property === "on") {
+				return () => {};
 			}
 			const value = Reflect.get(target, property, receiver) as unknown;
 			return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
