@@ -24,13 +24,19 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import type { ExtensionAPI, ExtensionContext, ExtensionFactory, SessionStartEvent } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	ExtensionContext,
+	ExtensionFactory,
+	SessionStartEvent,
+	ToolLoadout,
+} from "@earendil-works/pi-coding-agent";
 
 import { formatStatusLine, registerSnippetCommands } from "./commands.ts";
 import { captureCodemodeExecutor, type CodemodeExecutor } from "./codemode.ts";
 import { DEFAULT_MAX_NESTING_DEPTH } from "./execute.ts";
 import { loadSnippets, type SnippetFs } from "./snippet.ts";
-import { createSnippetTool } from "./tool.ts";
+import { createSnippetTool, missingSnippetError } from "./tool.ts";
 import type { SnippetDir, SnippetIssue, SnippetLoadResult, SnippetStatus } from "./types.ts";
 
 export interface CodemodeSnippetsOptions {
@@ -85,7 +91,14 @@ export function createCodemodeSnippetsExtension(options: CodemodeSnippetsOptions
 
 		pi.on("session_start", async (_event: SessionStartEvent, ctx: ExtensionContext) => {
 			const result = await loadSnippets(resolveDirs(ctx.cwd, ctx.isProjectTrusted()), options.fs);
-			registrationIssues = registerSnippetTools(pi, result, registered, maxNestingDepth, executor);
+			registrationIssues = registerSnippetTools(
+				pi,
+				result,
+				registered,
+				maxNestingDepth,
+				executor,
+				(toolName, loadout) => missingSnippetError(toolName, last, loadout),
+			);
 			last = toStatus(result, registrationIssues, registered);
 			reportStatus(ctx, last);
 		});
@@ -109,6 +122,8 @@ export function registerSnippetTools(
 	registered: Set<string>,
 	maxNestingDepth: number,
 	executor: CodemodeExecutor | undefined,
+	/** pi 1.11.0 `directCallError`, answering calls of tools the turn does not have. */
+	directCallError?: (toolName: string, loadout: ToolLoadout) => string | undefined,
 ): SnippetIssue[] {
 	const issues: SnippetIssue[] = [];
 
@@ -134,8 +149,14 @@ export function registerSnippetTools(
 			continue;
 		}
 
-			try {
-			pi.registerTool(createSnippetTool(snippet, { maxNestingDepth, executor }));
+		try {
+			pi.registerTool(
+				createSnippetTool(snippet, {
+					maxNestingDepth,
+					executor,
+					...(directCallError ? { directCallError } : {}),
+				}),
+			);
 			registered.add(snippet.name);
 			taken.add(snippet.name);
 		} catch (error) {

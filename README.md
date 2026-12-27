@@ -226,6 +226,13 @@ loader), `mcp__…`, and the MCP resource tool names (`list_mcp_resources`,
 `list_mcp_resource_templates`, `read_mcp_resource`) — MCP tools connect after
 snippets load, so the runtime check could not see them.
 
+When the model calls a tool name that matches a loaded snippet whose tool is
+not registered — disabled, shadowed, or skipped — the call fails with a message
+that names the snippet file and the reason, and points at `/snippet list`,
+instead of pi's bare `Tool <name> not found` (pi ≥ 1.11.0's
+`ToolDefinition.directCallError`; on older pi the call simply fails with
+pi's default text).
+
 ## Commands
 
 | Command | Purpose |

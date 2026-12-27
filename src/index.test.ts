@@ -74,6 +74,22 @@ describe("registerSnippetTools", () => {
 		expect(registered.map((tool) => tool.name)).toEqual(["demo"]);
 	});
 
+	it("passes the directCallError hook onto the registered tools", () => {
+		const { pi, registered } = fakePi([]);
+		const issues = registerSnippetTools(
+			pi,
+			result([snippet()]),
+			new Set(),
+			10,
+			EXECUTOR,
+			(toolName) => (toolName === "demo" ? `Tool "${toolName}" is a snippet.` : undefined),
+		);
+		expect(issues).toEqual([]);
+		expect(registered[0]?.directCallError?.("demo", { declared: [] } as never)).toBe(
+			'Tool "demo" is a snippet.',
+		);
+	});
+
 	it("reports a missing executor instead of registering", () => {
 		const { pi, registered } = fakePi([]);
 		const issues = registerSnippetTools(pi, result([snippet()]), new Set(), 10, undefined);

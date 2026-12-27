@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionToolContext, ToolLoadout } from "@earendil-works/pi-coding-agent";
 
 import type { CodemodeExecutor } from "./codemode.ts";
-import { createSnippetTool, promptSnippetFromDescription, snippetReach } from "./tool.ts";
-import type { Snippet } from "./types.ts";
+import { createSnippetTool, missingSnippetError, promptSnippetFromDescription, snippetReach } from "./tool.ts";
+import type { Snippet, SnippetStatus } from "./types.ts";
 
 function snippet(overrides: Partial<Snippet> = {}): Snippet {
 	return {
@@ -75,6 +75,96 @@ describe("createSnippetTool", () => {
 		expect(result.content).toEqual([{ type: "text", text: "ok" }]);
 		expect(result.details).toEqual({ snippet: "demo", path: "/user/snippets/demo.js" });
 	});
+
+	it("carries the directCallError hook when given one", () => {
+		const tool = createSnippetTool(snippet(), {
+			executor: fakeExecutor(),
+			directCallError: (toolName) => (toolName === "demo" ? `Tool "${toolName}" is a snippet.` : undefined),
+		});
+		expect(tool.directCallError).toBeDefined();
+		expect(tool.directCallError?.("demo", undefined as unknown as ToolLoadout)).toBe('Tool "demo" is a snippet.');
+	});
+
+	it("omits directCallError when none is given", () => {
+		const tool = createSnippetTool(snippet(), { executor: fakeExecutor() });
+		expect(tool.directCallError).toBeUndefined();
+	});
+});
+
+describe("missingSnippetError", () => {
+	function status(overrides: Partial<SnippetStatus> = {}): SnippetStatus {
+		return {
+			snippets: [snippet()],
+			issues: [],
+			shadowed: [],
+			registered: [],
+			...overrides,
+		};
+	}
+
+	const LOADOUT = { declared: [] } as unknown as ToolLoadout;
+
+	it("answers for a loaded snippet whose tool is not registered", () => {
+		const error = missingSnippetError("demo", status(), LOADOUT);
+		expect(error).toContain("/user/snippets/demo.js");
+		expect(error).toContain("no tool is registered for it");
+		expect(error).toContain("/snippet list");
+	});
+
+	it("names a disabled snippet's reason", () => {
+		const error = missingSnippetError(
+			"demo",
+			status({ snippets: [snippet({ enabled: false })] }),
+			LOADOUT,
+		);
+		expect(error).toContain("it is disabled in its pragma");
+	});
+
+	it("names a shadowed snippet's conflict", () => {
+		const error = missingSnippetError(
+			"demo",
+			status({
+				shadowed: [
+					{
+						name: "demo",
+						path: "/project/.pi/snippets/demo.js",
+						scope: "project",
+						shadowedPath: "/user/snippets/demo.js",
+						shadowedScope: "user",
+					},
+				],
+			}),
+			LOADOUT,
+		);
+		expect(error).toContain("shadowed by a higher-precedence snippet");
+		expect(error).toContain("/project/.pi/snippets/demo.js");
+	});
+
+	it("carries the registration issue's message", () => {
+		const error = missingSnippetError(
+			"demo",
+			status({
+				issues: [
+					{ path: "/user/snippets/demo.js", name: "demo", message: "tool name \"demo\" is already registered by another tool; snippet skipped" },
+				],
+			}),
+			LOADOUT,
+		);
+		expect(error).toContain("already registered by another tool");
+	});
+
+	it("stays silent for a tool the turn has", () => {
+		const loadout = { declared: [{ name: "demo" }] } as unknown as ToolLoadout;
+		expect(missingSnippetError("demo", status(), loadout)).toBeUndefined();
+	});
+
+	it("stays silent for a registered snippet", () => {
+		expect(missingSnippetError("demo", status({ registered: ["demo"] }), LOADOUT)).toBeUndefined();
+	});
+
+	it("stays silent for a name no snippet has", () => {
+		expect(missingSnippetError("other", status(), LOADOUT)).toBeUndefined();
+	});
 });
 
 describe("snippetReach", () => {
@@ -90,8 +180,8 @@ describe("snippetReach", () => {
 	});
 
 	it("includes input words, so an input-named tool is reachable", () => {
-		const body = "return await tools[input.name]({});";
-		const reach = snippetReach(snippet({ body }), { name: "mcp__docs__search" });
+		const body = "return await tools[input.name]({});",
+		reach = snippetReach(snippet({ body }), { name: "mcp__docs__search" });
 		expect(reach).not.toBe("all");
 		expect(reach).toContain("mcp__docs__search");
 	});
